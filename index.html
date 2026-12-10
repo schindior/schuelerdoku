@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Schülerdoku">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#1f4e79">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Schülerdoku</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="topbar">
+  <button id="btnBack" class="icon-btn hidden" aria-label="Zurück">‹ Zurück</button>
+  <h1 id="title">Schülerdoku</h1>
+  <button id="btnSettings" class="icon-btn" aria-label="Einstellungen">⚙︎</button>
+</header>
+<main id="view"></main>
+<div id="toast" class="hidden"></div>
+<div id="modal" class="hidden"><div id="modalBox"></div></div>
+<input type="file" id="filePicker" accept=".csv,.txt,text/csv,text/plain" class="hidden">
+<input type="file" id="backupPicker" accept=".json,application/json" class="hidden">
+<script src="lib/jspdf.umd.min.js"></script>
+<script src="lib/jspdf.plugin.autotable.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
