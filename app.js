@@ -196,7 +196,7 @@ function viewHome() {
       `<div class="hint">Tippen Sie auf den Stern ☆ einer Klasse, um sie zu aktivieren. Aktive Klassen stehen oben.</div>`}
     <h2>${active.length ? 'Weitere Klassen' : 'Alle Klassen'}</h2>
     <div class="grid">${inactive.map(btn).join('')}</div>
-    <p class="muted">Namen importieren: CSV-Datei (z. B. aus SchILD) auf eine Klasse ziehen, oder auf ⋯ tippen.<br>
+    <p class="muted">Namen importieren: CSV- oder Excel-Datei (z. B. aus SchILD) auf eine Klasse ziehen, oder auf ⋯ tippen.<br>
     Alle Daten bleiben ausschließlich auf diesem Gerät gespeichert.</p>`;
 
   $('#view').querySelectorAll('[data-class]').forEach(el => {
@@ -232,7 +232,7 @@ function classMenu(id) {
     <div class="list">
       <div class="list-item click" data-a="record">🎤 Dokumentation aufnehmen</div>
       <div class="list-item click" data-a="students">👥 Schüler/innen und Einträge</div>
-      <div class="list-item click" data-a="import">📄 Namen aus CSV-Datei importieren</div>
+      <div class="list-item click" data-a="import">📄 Namen aus CSV- oder Excel-Datei importieren</div>
     </div>
     <div class="row" style="margin-top:14px"><span class="spacer"></span><button class="btn secondary" data-a="close">Schließen</button></div>`, box => {
     box.querySelector('[data-a=record]').onclick = () => { closeModal(); openClass(id); };
@@ -295,9 +295,13 @@ function splitFullName(s) {
 }
 function rowsToStudents(rows, classId) {
   if (!rows.length) return [];
-  const head = rows[0].map(h => norm(h));
+  // Kopfzeile in den ersten 10 Zeilen suchen (Excel-Listen haben oft eine Überschrift darüber)
+  const isHead = r => r.some(h => /^(name|vorname|nachname|familienname|rufname|schueler.*|klasse)$/.test(norm(h).trim()));
+  const hIdx = rows.slice(0, 10).findIndex(isHead);
+  if (hIdx > 0) rows = rows.slice(hIdx);
+  const head = rows[0].map(h => norm(h).trim());
   const has = names => head.findIndex(h => names.includes(h));
-  const isHeader = head.some(h => /name|vorname|nachname|schueler|klasse|rufname/.test(h));
+  const isHeader = hIdx >= 0;
   let iFirst = -1, iLast = -1, iFull = -1, iClass = -1, data = rows;
   if (isHeader) {
     data = rows.slice(1);
@@ -325,10 +329,96 @@ function rowsToStudents(rows, classId) {
   }
   return out;
 }
+/* ---------- Excel-Import (.xlsx), komplett lokal ohne Zusatzbibliothek ---------- */
+async function inflateRaw(data) {
+  if (typeof DecompressionStream === 'undefined') throw new Error('Dieses Gerät kann Excel-Dateien nicht entpacken. Bitte iPadOS aktualisieren oder als CSV speichern.');
+  const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+async function unzip(buf) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf);
+  let eocd = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error('Keine gültige Excel-Datei.');
+  const count = dv.getUint16(eocd + 10, true);
+  let p = dv.getUint32(eocd + 16, true);
+  const files = {};
+  const dec = new TextDecoder();
+  for (let n = 0; n < count; n++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+    const nlen = dv.getUint16(p + 28, true), xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
+    const local = dv.getUint32(p + 42, true);
+    const name = dec.decode(u8.subarray(p + 46, p + 46 + nlen));
+    files[name] = { method, csize, local };
+    p += 46 + nlen + xlen + clen;
+  }
+  return async name => {
+    const f = files[name];
+    if (!f) return null;
+    const start = f.local + 30 + dv.getUint16(f.local + 26, true) + dv.getUint16(f.local + 28, true);
+    const raw = u8.subarray(start, start + f.csize);
+    const out = f.method === 0 ? raw : f.method === 8 ? await inflateRaw(raw) : null;
+    if (!out) throw new Error('Nicht unterstütztes Excel-Format.');
+    return dec.decode(out);
+  };
+}
+async function xlsxToRows(buf, classId) {
+  const get = await unzip(buf);
+  const xml = s => new DOMParser().parseFromString(s, 'application/xml');
+  const byTag = (doc, tag) => Array.from(doc.getElementsByTagNameNS('*', tag));
+  const shared = [];
+  const ss = await get('xl/sharedStrings.xml');
+  if (ss) for (const si of byTag(xml(ss), 'si')) shared.push(byTag(si, 't').map(t => t.textContent).join(''));
+  // Blätter suchen; ein Blatt mit dem Namen der Klasse (z. B. „5a“) wird bevorzugt
+  const wb = xml(await get('xl/workbook.xml') || '<x/>');
+  const rels = xml(await get('xl/_rels/workbook.xml.rels') || '<x/>');
+  const relMap = {};
+  for (const r of byTag(rels, 'Relationship')) relMap[r.getAttribute('Id')] = r.getAttribute('Target');
+  const sheets = byTag(wb, 'sheet').map(sh => {
+    const rid = sh.getAttribute('r:id') || sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+    let target = relMap[rid] || '';
+    target = target.startsWith('/') ? target.slice(1) : 'xl/' + target.replace(/^\.\//, '');
+    return { name: sh.getAttribute('name') || '', path: target };
+  });
+  const want = norm(classId).replace(/[^a-z0-9]/g, '').replace(/^0+/, '');
+  const pick = sheets.find(s => norm(s.name).replace(/[^a-z0-9]/g, '').replace(/^0+/, '') === want)
+    || sheets.find(s => norm(s.name).replace(/[^a-z0-9]/g, '').includes(want)) || sheets[0] || { path: 'xl/worksheets/sheet1.xml' };
+  const sheetXml = await get(pick.path) || await get('xl/worksheets/sheet1.xml');
+  if (!sheetXml) throw new Error('Keine Tabelle in der Excel-Datei gefunden.');
+  const colIndex = ref => { const m = /^([A-Z]+)/.exec(ref || ''); if (!m) return -1; let n = 0; for (const ch of m[1]) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
+  const rows = [];
+  for (const row of byTag(xml(sheetXml), 'row')) {
+    const arr = [];
+    let next = 0;
+    for (const c of byTag(row, 'c')) {
+      let i = colIndex(c.getAttribute('r'));
+      if (i < 0) i = next;
+      next = i + 1;
+      const t = c.getAttribute('t');
+      const v = byTag(c, 'v')[0];
+      let val = '';
+      if (t === 's') val = shared[+(v ? v.textContent : -1)] || '';
+      else if (t === 'inlineStr') val = byTag(c, 't').map(x => x.textContent).join('');
+      else val = v ? v.textContent : '';
+      arr[i] = String(val).trim();
+    }
+    for (let i = 0; i < arr.length; i++) if (arr[i] === undefined) arr[i] = '';
+    if (arr.some(x => x)) rows.push(arr);
+  }
+  return rows;
+}
+async function readListFile(file, classId) {
+  const name = (file.name || '').toLowerCase();
+  if (name.endsWith('.xls')) throw new Error('Alte Excel-Dateien (.xls) bitte in Excel als .xlsx oder .csv speichern.');
+  const buf = await file.arrayBuffer();
+  const isZip = buf.byteLength > 4 && new DataView(buf).getUint32(0, true) === 0x04034b50;
+  if (name.endsWith('.xlsx') || isZip) return xlsxToRows(buf, classId);
+  return parseCsv(await readTextFile(file)).rows;
+}
 async function importCsvFile(file, classId) {
   try {
-    const text = await readTextFile(file);
-    const { rows } = parseCsv(text);
+    const rows = await readListFile(file, classId);
     const list = rowsToStudents(rows, classId);
     if (!list.length) { toast('In der Datei wurden keine Namen gefunden.'); return; }
     const cls = state.classes[classId];
@@ -420,7 +510,7 @@ function viewRecord() {
   const direct = state.settings.directSpeech && speechSupported();
   $('#view').innerHTML = `
     ${cls.students.length ? '' : `<div class="warn">Für diese Klasse sind noch keine Namen hinterlegt. Ohne Namensliste kann nichts automatisch zugeordnet werden.
-      <div style="margin-top:8px"><button class="btn small" id="imp">Namen aus CSV importieren</button></div></div>`}
+      <div style="margin-top:8px"><button class="btn small" id="imp">Namen aus CSV/Excel importieren</button></div></div>`}
     <div class="rec-wrap">
       <button class="mic" id="mic" aria-label="Aufnahme">🎤</button>
       <div class="muted" id="micHint">${direct ? 'Aufnahme läuft, wenn der Knopf pulsiert. Zum Beenden tippen.' :
@@ -735,13 +825,13 @@ function viewStudents() {
     <div class="row">
       <button class="btn" id="rec">🎤 Aufnehmen</button>
       <span class="spacer"></span>
-      <button class="btn secondary" id="imp">CSV importieren</button>
+      <button class="btn secondary" id="imp">CSV/Excel importieren</button>
       <button class="btn secondary" id="add">Person hinzufügen</button>
     </div>
     <h2>${cls.students.length} Schüler/innen</h2>
     <div class="list">${cls.students.map(s => `<div class="list-item click" data-s="${esc(s.id)}">
       <span style="flex:1">${esc(sortName(s))}</span><span class="badge">${count(s.id)}</span><span class="muted">›</span></div>`).join('') ||
-      '<div class="list-item muted">Noch keine Namen. CSV-Datei importieren oder Person hinzufügen.</div>'}</div>`;
+      '<div class="list-item muted">Noch keine Namen. CSV- oder Excel-Datei importieren oder Person hinzufügen.</div>'}</div>`;
   $('#rec').onclick = () => openClass(id);
   $('#imp').onclick = () => pickCsv(id);
   $('#add').onclick = () => {
@@ -980,4 +1070,4 @@ async function start() {
 start();
 
 // Für Tests
-window.__doku = { analyse, parseCsv, rowsToStudents, findDate, classify, getState: () => state, buildPdf };
+window.__doku = { xlsxToRows, analyse, parseCsv, rowsToStudents, findDate, classify, getState: () => state, buildPdf };
