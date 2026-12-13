@@ -33,6 +33,9 @@ h2 { font-size: 20px; margin: 22px 0 10px; color: var(--blue); }
   box-shadow: 0 1px 3px rgba(0,0,0,.06); user-select: none; -webkit-user-select: none;
 }
 .class-btn .name { font-size: 40px; font-weight: 700; color: var(--blue); }
+.class-btn .name.long { font-size: 24px; text-align: center; padding: 0 44px; line-height: 1.15; }
+.class-btn.inactive .name.long { font-size: 18px; }
+.class-btn.course { background: #fbf7ef; }
 .class-btn .count { font-size: 14px; color: var(--muted); }
 .class-btn.active { border-color: var(--blue); background: #fff; }
 .class-btn.inactive { height: 84px; opacity: .75; background: #fafbfc; }

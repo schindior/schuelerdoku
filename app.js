@@ -40,13 +40,19 @@ async function dbSet(key, val) {
 }
 
 /* ---------- Standard-Einstellungen (ANNAHMEN, in den Einstellungen änderbar) ---------- */
+const SPORT_CATEGORIES = [
+  { name: 'Sport: passiv (entschuldigt)', color: '#0891b2', keywords: ['passiv entschuldigt', 'entschuldigt passiv', 'passiv mit entschuldigung', 'passiv mit attest', 'passiv und entschuldigt', 'passiv teilgenommen', 'zugeschaut', 'passiv'] },
+  { name: 'Sport: passiv (unentschuldigt)', color: '#dc2626', keywords: ['passiv unentschuldigt', 'unentschuldigt passiv', 'passiv ohne entschuldigung', 'passiv ohne attest', 'passiv und unentschuldigt', 'passiv nicht entschuldigt', 'passiv ohne', 'ohne entschuldigung passiv', 'ohne attest passiv', 'unentschuldigt passiv'] },
+  { name: 'Sportzeug vergessen', color: '#9333ea', keywords: ['sportzeug', 'sportsachen', 'sportkleidung', 'sportschuhe', 'turnschuhe', 'sporttasche', 'sportbeutel', 'sporthose', 'sportshirt'] },
+];
 const DEFAULT_CATEGORIES = [
   { name: 'Hausaufgaben', color: '#7c3aed', keywords: ['hausaufgabe', 'hausaufgaben', 'ha nicht', 'ha vergessen', 'hausi'] },
-  { name: 'Arbeitsmaterial', color: '#0e7490', keywords: ['material', 'heft', 'buch', 'mappe', 'sportzeug', 'sportsachen', 'federmappe', 'maeppchen', 'taschenrechner', 'atlas', 'arbeitsblatt'] },
-  { name: 'Mitarbeit', color: '#2563eb', keywords: ['mitarbeit', 'meldet', 'gemeldet', 'beteiligt', 'beteiligung', 'beitrag', 'beitraege', 'muendlich', 'aktiv'] },
-  { name: 'Arbeitsverhalten', color: '#0f766e', keywords: ['konzentr', 'abgelenkt', 'arbeitet', 'gearbeitet', 'selbststaendig', 'ordentlich', 'sorgfaelt', 'arbeitstempo', 'unaufmerksam', 'aufmerksam', 'traeumt', 'handy'] },
-  { name: 'Sozialverhalten', color: '#c2410c', keywords: ['stoert', 'gestoert', 'stoerung', 'streit', 'beleidig', 'respekt', 'schlaegt', 'geschlagen', 'frech', 'hilfsbereit', 'geholfen', 'mobb', 'provoz', 'laut', 'reingerufen', 'schubs', 'gerangel'] },
-  { name: 'Fehlzeiten / Verspätung', color: '#6b7280', keywords: ['verspaet', 'zu spaet', 'gefehlt', 'fehlte', 'fehlt heute', 'nicht da', 'krank', 'entschuldigt', 'unentschuldigt', 'attest', 'abwesend', 'abgeholt'] },
+  { name: 'Arbeitsmaterial', color: '#0e7490', keywords: ['material', 'heft', 'buch', 'mappe', 'federmappe', 'maeppchen', 'taschenrechner', 'atlas', 'arbeitsblatt'] },
+  ...SPORT_CATEGORIES,
+  { name: 'Mitarbeit', color: '#2563eb', keywords: ['mitarbeit', 'mitgearbeitet', 'meldet', 'gemeldet', 'beteiligt', 'beteiligung', 'beitrag', 'beitraege', 'muendlich', 'aktiv'] },
+  { name: 'Arbeitsverhalten', color: '#0f766e', keywords: ['konzentr', 'unkonzentr', 'abgelenkt', 'arbeitet', 'gearbeitet', 'selbststaendig', 'ordentlich', 'sorgfaelt', 'arbeitstempo', 'unaufmerksam', 'aufmerksam', 'traeumt', 'handy'] },
+  { name: 'Sozialverhalten', color: '#c2410c', keywords: ['stoert', 'gestoert', 'stoerung', 'streit', 'beleidig', 'respekt', 'schlaegt', 'geschlagen', 'frech', 'hilfsbereit', 'geholfen', 'mobb', 'provoz', 'laut', 'reingerufen', 'schubs', 'geschubst', 'gerangel', 'gemobbt', 'gestritten', 'beleidigt', 'getreten', 'geprügelt'] },
+  { name: 'Fehlzeiten / Verspätung', color: '#6b7280', keywords: ['verspaet', 'zu spaet', 'gefehlt', 'fehlte', 'fehlt heute', 'war nicht da', 'nicht anwesend', 'krank', 'entschuldigt', 'unentschuldigt', 'attest', 'abwesend', 'abgeholt'] },
   { name: 'Leistung', color: '#1d4ed8', keywords: ['test', 'klassenarbeit', 'klausur', 'note', 'vokabel', 'leistung', 'referat', 'praesentation', 'lernstand', 'ueberpruefung'] },
   { name: 'Elternkontakt', color: '#be185d', keywords: ['eltern', 'mutter', 'vater', 'angerufen', 'telefonat', 'telefoniert', 'elterngespraech', 'elternbrief', 'mail an', 'erziehungsberechtigt'] },
   { name: 'Förderung / Unterstützung', color: '#a16207', keywords: ['foerder', 'nachteilsausgleich', 'zielvereinbarung', 'schulsozialarbeit', 'beratung', 'lerncoaching', 'unterstuetz'] },
@@ -56,7 +62,7 @@ const DEFAULT_CATEGORIES = [
 
 function defaultState() {
   return {
-    version: 1,
+    version: 3,
     settings: {
       grades: [5, 6, 7, 8, 9, 10],
       letters: ['a', 'b', 'c', 'd'],
@@ -73,7 +79,33 @@ function defaultState() {
 let state = null;
 async function loadState() {
   state = (await dbGet('state')) || defaultState();
+  migrate();
   syncClasses();
+}
+// Ältere gespeicherte Daten auf den aktuellen Stand bringen
+function migrate() {
+  if ((state.version || 1) < 2) {
+    const cats = state.settings.categories;
+    const mat = cats.find(c => c.name === 'Arbeitsmaterial');
+    if (mat) mat.keywords = mat.keywords.filter(k => !['sportzeug', 'sportsachen'].includes(k));
+    const mit = cats.find(c => c.name === 'Mitarbeit');
+    if (mit && !mit.keywords.includes('mitgearbeitet')) mit.keywords.push('mitgearbeitet');
+    const missing = SPORT_CATEGORIES.filter(sc => !cats.some(c => c.name === sc.name)).map(c => JSON.parse(JSON.stringify(c)));
+    const at = mat ? cats.indexOf(mat) + 1 : Math.max(0, cats.length - 1);
+    cats.splice(at, 0, ...missing);
+    state.version = 2;
+    save();
+  }
+  if (state.version < 3) {
+    // neue Standard-Stichwörter ergänzen, „nicht da“ war zu ungenau („nicht dabei“)
+    for (const c of state.settings.categories) {
+      const def = DEFAULT_CATEGORIES.find(d => d.name === c.name);
+      c.keywords = c.keywords.filter(k => k !== 'nicht da');
+      if (def) for (const k of def.keywords) if (!c.keywords.includes(k)) c.keywords.push(k);
+    }
+    state.version = 3;
+    save();
+  }
 }
 let saveTimer = null;
 function save() {
@@ -92,16 +124,27 @@ function classIdsInSettings() {
   for (const g of state.settings.grades) for (const l of state.settings.letters) ids.push(`${g}${l}`);
   // Klassen mit Daten bleiben sichtbar, auch wenn sie aus den Einstellungen entfernt wurden
   for (const id of Object.keys(state.classes)) {
-    if (!ids.includes(id) && (state.classes[id].students.length || state.entries.some(e => e.classId === id))) ids.push(id);
+    if (!ids.includes(id) && (isCourse(id) || state.classes[id].students.length || state.entries.some(e => e.classId === id))) ids.push(id);
   }
   return ids;
 }
+function isCourse(id) { return !!(state.classes[id] && state.classes[id].type === 'course'); }
+function groupName(id) { return isCourse(id) ? state.classes[id].name : id; }
+function groupLabel(id) { return isCourse(id) ? `Kurs ${state.classes[id].name}` : `Klasse ${id}`; }
 function sortClassIds(ids) {
   return ids.sort((a, b) => {
+    const ca = isCourse(a), cb = isCourse(b);
+    if (ca !== cb) return ca ? 1 : -1; // Kurse nach den Klassen
+    if (ca) return groupName(a).localeCompare(groupName(b), 'de', { numeric: true });
     const ga = parseInt(a, 10), gb = parseInt(b, 10);
     if (ga !== gb) return ga - gb;
     return a.localeCompare(b, 'de');
   });
+}
+// Klasse einer Person (für das PDF): die reguläre Klasse, sonst der Kurs
+function homeGroupOf(studentId, fallback) {
+  const id = Object.keys(state.classes).find(k => !isCourse(k) && state.classes[k].students.some(s => s.id === studentId));
+  return id || fallback;
 }
 
 /* ---------- Hilfsfunktionen ---------- */
@@ -184,19 +227,25 @@ function viewHome() {
   const btn = id => {
     const c = state.classes[id];
     const n = c.students.length;
-    return `<div class="class-btn ${c.starred ? 'active' : 'inactive'}" data-class="${esc(id)}" role="button" tabindex="0">
-      <button class="class-menu" data-menu="${esc(id)}" aria-label="Optionen für ${esc(id)}">⋯</button>
-      <button class="star ${c.starred ? 'on' : ''}" data-star="${esc(id)}" aria-label="Klasse ${esc(id)} ${c.starred ? 'deaktivieren' : 'aktivieren'}">${c.starred ? '★' : '☆'}</button>
-      <span class="name">${esc(id)}</span>
+    const nm = groupName(id);
+    return `<div class="class-btn ${c.starred ? 'active' : 'inactive'} ${isCourse(id) ? 'course' : ''}" data-class="${esc(id)}" role="button" tabindex="0">
+      <button class="class-menu" data-menu="${esc(id)}" aria-label="Optionen für ${esc(nm)}">⋯</button>
+      <button class="star ${c.starred ? 'on' : ''}" data-star="${esc(id)}" aria-label="${esc(groupLabel(id))} ${c.starred ? 'deaktivieren' : 'aktivieren'}">${c.starred ? '★' : '☆'}</button>
+      <span class="name ${nm.length > 4 ? 'long' : ''}">${esc(nm)}</span>
       <span class="count">${n ? n + ' Schüler/innen' : 'keine Namen'}</span>
     </div>`;
   };
+  const inactiveClasses = inactive.filter(id => !isCourse(id));
+  const inactiveCourses = inactive.filter(id => isCourse(id));
   $('#view').innerHTML = `
-    ${active.length ? `<h2>Meine Klassen</h2><div class="grid">${active.map(btn).join('')}</div>` :
-      `<div class="hint">Tippen Sie auf den Stern ☆ einer Klasse, um sie zu aktivieren. Aktive Klassen stehen oben.</div>`}
+    ${active.length ? `<h2>Meine Klassen und Kurse</h2><div class="grid">${active.map(btn).join('')}</div>` :
+      `<div class="hint">Tippen Sie auf den Stern ☆ einer Klasse oder eines Kurses, um sie zu aktivieren. Aktive stehen oben.</div>`}
+    <div class="row"><h2 style="flex:1">Kurse</h2><button class="btn secondary small" id="newCourse">＋ Kurs anlegen</button></div>
+    ${inactiveCourses.length ? `<div class="grid">${inactiveCourses.map(btn).join('')}</div>` :
+      `<p class="muted">${Object.keys(state.classes).some(isCourse) ? 'Alle Kurse sind oben aktiv.' : 'Noch keine Kurse. Legen Sie z. B. „Sport 8 Jungen“ oder „Q1 Deutsch GK“ an.'}</p>`}
     <h2>${active.length ? 'Weitere Klassen' : 'Alle Klassen'}</h2>
-    <div class="grid">${inactive.map(btn).join('')}</div>
-    <p class="muted">Namen importieren: CSV- oder Excel-Datei (z. B. aus SchILD) auf eine Klasse ziehen, oder auf ⋯ tippen.<br>
+    <div class="grid">${inactiveClasses.map(btn).join('')}</div>
+    <p class="muted">Namen importieren: CSV- oder Excel-Datei (z. B. aus SchILD) auf eine Klasse ziehen, oder auf ⋯ tippen. Eine PDF-Datei auf eine Klasse ziehen liest sie zur Zuordnung ein.<br>
     Alle Daten bleiben ausschließlich auf diesem Gerät gespeichert.</p>`;
 
   $('#view').querySelectorAll('[data-class]').forEach(el => {
@@ -211,9 +260,11 @@ function viewHome() {
       e.preventDefault();
       el.classList.remove('dragover');
       const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-      if (f) importCsvFile(f, id);
+      if (f && isPdfFile(f)) { go({ name: 'record', classId: id, text: '' }); importPdfIntoRecord(f); }
+      else if (f) importCsvFile(f, id);
     });
   });
+  $('#newCourse').onclick = () => courseDialog();
   $('#view').querySelectorAll('[data-star]').forEach(b => b.addEventListener('click', e => {
     e.stopPropagation();
     const c = state.classes[b.dataset.star];
@@ -228,17 +279,91 @@ function viewHome() {
 }
 
 function classMenu(id) {
-  modal(`<h3>Klasse ${esc(id)}</h3>
+  const course = isCourse(id);
+  modal(`<h3>${esc(groupLabel(id))}</h3>
     <div class="list">
       <div class="list-item click" data-a="record">🎤 Dokumentation aufnehmen</div>
+      <div class="list-item click" data-a="pdf">📑 PDF-Dokument einlesen und zuordnen</div>
       <div class="list-item click" data-a="students">👥 Schüler/innen und Einträge</div>
       <div class="list-item click" data-a="import">📄 Namen aus CSV- oder Excel-Datei importieren</div>
+      ${course ? `<div class="list-item click" data-a="fromClass">➕ Schüler/innen aus einer Klasse übernehmen</div>
+      <div class="list-item click" data-a="rename">✏️ Kurs umbenennen</div>
+      <div class="list-item click" data-a="delete" style="color:var(--red)">🗑 Kurs löschen</div>` : ''}
     </div>
     <div class="row" style="margin-top:14px"><span class="spacer"></span><button class="btn secondary" data-a="close">Schließen</button></div>`, box => {
-    box.querySelector('[data-a=record]').onclick = () => { closeModal(); openClass(id); };
-    box.querySelector('[data-a=students]').onclick = () => { closeModal(); go({ name: 'students', classId: id }); };
-    box.querySelector('[data-a=import]').onclick = () => { closeModal(); pickCsv(id); };
-    box.querySelector('[data-a=close]').onclick = closeModal;
+    const on = (a, fn) => { const el = box.querySelector(`[data-a=${a}]`); if (el) el.onclick = fn; };
+    on('record', () => { closeModal(); openClass(id); });
+    on('pdf', () => { closeModal(); go({ name: 'record', classId: id, text: '' }); pickPdf(); });
+    on('students', () => { closeModal(); go({ name: 'students', classId: id }); });
+    on('import', () => { closeModal(); pickCsv(id); });
+    on('fromClass', () => { closeModal(); addFromClassDialog(id); });
+    on('rename', () => { closeModal(); courseDialog(id); });
+    on('delete', async () => {
+      closeModal();
+      const n = state.entries.filter(e => e.classId === id).length;
+      if (!(await confirmBox(`Kurs „${groupName(id)}“ löschen? ${n} Einträge aus diesem Kurs werden ebenfalls gelöscht.`, 'Kurs löschen', true))) return;
+      const ids = new Set(state.classes[id].students.map(s => s.id));
+      delete state.classes[id];
+      state.entries = state.entries.filter(e => e.classId !== id);
+      // Personen, die nur in diesem Kurs standen, haben keine Liste mehr: deren übrige Einträge ebenfalls entfernen
+      const still = new Set(Object.values(state.classes).flatMap(c => c.students.map(s => s.id)));
+      state.entries = state.entries.filter(e => !ids.has(e.studentId) || still.has(e.studentId));
+      save(); render();
+    });
+    on('close', closeModal);
+  });
+}
+
+/* ---------- Kurse ---------- */
+function courseDialog(id) {
+  const c = id ? state.classes[id] : null;
+  modal(`<h3>${c ? 'Kurs umbenennen' : 'Neuen Kurs anlegen'}</h3>
+    <div class="field"><label>Name des Kurses</label><input type="text" id="cname" value="${esc(c ? c.name : '')}" placeholder="z. B. Sport 8 Jungen, Q1 Deutsch GK, AG Schulgarten"></div>
+    ${c ? '' : '<p class="muted">Danach können Sie Namen per CSV/Excel importieren oder Schüler/innen aus Ihren Klassen übernehmen.</p>'}
+    <div class="row"><span class="spacer"></span><button class="btn secondary" data-a="x">Abbrechen</button><button class="btn" data-a="ok">${c ? 'Speichern' : 'Anlegen'}</button></div>`, box => {
+    const inp = box.querySelector('#cname');
+    inp.focus();
+    box.querySelector('[data-a=x]').onclick = closeModal;
+    box.querySelector('[data-a=ok]').onclick = () => {
+      const name = inp.value.trim();
+      if (!name) { toast('Bitte einen Namen eingeben.'); return; }
+      if (Object.entries(state.classes).some(([k, v]) => k !== id && v.type === 'course' && norm(v.name) === norm(name))) { toast('Diesen Kurs gibt es schon.'); return; }
+      if (c) c.name = name;
+      else state.classes['k' + uid()] = { type: 'course', name, starred: true, students: [] };
+      save(); closeModal(); render();
+      if (!c) toast(`Kurs „${name}“ angelegt. Über ⋯ fügen Sie Namen hinzu.`, 4000);
+    };
+  });
+}
+function addFromClassDialog(courseId) {
+  const course = state.classes[courseId];
+  const classIds = sortClassIds(Object.keys(state.classes).filter(k => !isCourse(k) && state.classes[k].students.length));
+  if (!classIds.length) { toast('In Ihren Klassen sind noch keine Namen hinterlegt.'); return; }
+  const inCourse = new Set(course.students.map(s => s.id));
+  const renderList = cid => state.classes[cid].students.map(s => `<label class="list-item"><input type="checkbox" value="${esc(s.id)}" ${inCourse.has(s.id) ? 'checked disabled' : ''} style="width:24px;height:24px"> ${esc(sortName(s))}</label>`).join('');
+  modal(`<h3>Schüler/innen in „${esc(course.name)}“ übernehmen</h3>
+    <div class="field"><label>Aus Klasse</label><select id="srcClass" style="font-size:18px;padding:8px;border-radius:8px">${classIds.map(k => `<option value="${esc(k)}">${esc(k)}</option>`).join('')}</select></div>
+    <div class="row"><button class="btn secondary small" data-a="all">Alle auswählen</button></div>
+    <div class="list" id="srcList" style="margin-top:10px">${renderList(classIds[0])}</div>
+    <p class="muted">Übernommene Personen sind dieselben wie in der Klasse: Ihre Einträge aus Kurs und Klasse erscheinen gemeinsam im PDF.</p>
+    <div class="row"><span class="spacer"></span><button class="btn secondary" data-a="x">Schließen</button><button class="btn" data-a="ok">Übernehmen</button></div>`, box => {
+    const sel = box.querySelector('#srcClass');
+    sel.onchange = () => { box.querySelector('#srcList').innerHTML = renderList(sel.value); };
+    box.querySelector('[data-a=all]').onclick = () => box.querySelectorAll('#srcList input:not(:disabled)').forEach(i => { i.checked = true; });
+    box.querySelector('[data-a=x]').onclick = closeModal;
+    box.querySelector('[data-a=ok]').onclick = () => {
+      const src = state.classes[sel.value].students;
+      let n = 0;
+      box.querySelectorAll('#srcList input:checked:not(:disabled)').forEach(i => {
+        const st = src.find(s => s.id === i.value);
+        if (st && !inCourse.has(st.id)) { course.students.push(st); inCourse.add(st.id); n++; }
+      });
+      course.students.sort((a, b) => sortName(a).localeCompare(sortName(b), 'de'));
+      save();
+      box.querySelector('#srcList').innerHTML = renderList(sel.value);
+      toast(`${n} Person(en) übernommen. Sie können eine weitere Klasse wählen.`);
+      render();
+    };
   });
 }
 
@@ -424,7 +549,7 @@ async function importCsvFile(file, classId) {
     const cls = state.classes[classId];
     const existing = new Set(cls.students.map(s => norm(fullName(s))));
     const fresh = list.filter(s => !existing.has(norm(fullName(s))));
-    modal(`<h3>${list.length} Namen für Klasse ${esc(classId)} gefunden</h3>
+    modal(`<h3>${list.length} Namen für ${esc(groupLabel(classId))} gefunden</h3>
       <p class="muted">${fresh.length} davon sind neu${list.length - fresh.length ? `, ${list.length - fresh.length} sind schon vorhanden` : ''}. Bitte kurz prüfen, ob Vor- und Nachname richtig erkannt wurden:</p>
       <table class="preview"><tr><th>Nachname</th><th>Vorname</th></tr>
       ${list.slice(0, 6).map(s => `<tr><td>${esc(s.last)}</td><td>${esc(s.first)}</td></tr>`).join('')}
@@ -457,7 +582,7 @@ async function importCsvFile(file, classId) {
         cls.students.sort((a, b) => sortName(a).localeCompare(sortName(b), 'de'));
         save();
         closeModal();
-        toast(`${added} Namen in Klasse ${classId} importiert.`);
+        toast(`${added} Namen in ${groupLabel(classId)} importiert.`);
         render();
       };
     });
@@ -506,10 +631,10 @@ function openClass(id) {
 function viewRecord() {
   const id = route.classId;
   const cls = state.classes[id];
-  $('#title').textContent = `Klasse ${id}`;
+  $('#title').textContent = groupLabel(id);
   const direct = state.settings.directSpeech && speechSupported();
   $('#view').innerHTML = `
-    ${cls.students.length ? '' : `<div class="warn">Für diese Klasse sind noch keine Namen hinterlegt. Ohne Namensliste kann nichts automatisch zugeordnet werden.
+    ${cls.students.length ? '' : `<div class="warn">Für ${esc(groupLabel(id))} sind noch keine Namen hinterlegt. Ohne Namensliste kann nichts automatisch zugeordnet werden.
       <div style="margin-top:8px"><button class="btn small" id="imp">Namen aus CSV/Excel importieren</button></div></div>`}
     <div class="rec-wrap">
       <button class="mic" id="mic" aria-label="Aufnahme">🎤</button>
@@ -519,6 +644,7 @@ function viewRecord() {
       <div class="row" style="width:100%">
         <label class="muted">Datum, falls nichts gesagt wird: <input type="date" id="baseDate" value="${todayISO()}"></label>
         <span class="spacer"></span>
+        <button class="btn secondary" id="pdfIn">📑 PDF einlesen</button>
         <button class="btn secondary" id="students">Schülerliste</button>
         <button class="btn" id="assign">Zuordnen ›</button>
       </div>
@@ -531,6 +657,12 @@ function viewRecord() {
     else { ta.focus(); toast('Jetzt auf 🎤 der Tastatur tippen.'); }
   };
   $('#students').onclick = () => go({ name: 'students', classId: id });
+  $('#pdfIn').onclick = () => pickPdf();
+  ta.addEventListener('dragover', e => e.preventDefault());
+  ta.addEventListener('drop', e => {
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f && isPdfFile(f)) { e.preventDefault(); importPdfIntoRecord(f); }
+  });
   if ($('#imp')) $('#imp').onclick = () => pickCsv(id);
   $('#assign').onclick = () => {
     stopSpeech();
@@ -540,6 +672,68 @@ function viewRecord() {
     const drafts = analyse(text, id, $('#baseDate').value || todayISO());
     go({ name: 'review', classId: id, drafts });
   };
+}
+
+/* ---------- PDF-Dokumente einlesen (Text wird lokal mit pdf.js ausgelesen) ---------- */
+function isPdfFile(f) { return /\.pdf$/i.test(f.name || '') || f.type === 'application/pdf'; }
+let pdfjsPromise = null;
+function loadPdfJs() {
+  if (!pdfjsPromise) {
+    pdfjsPromise = import('./lib/pdf.min.js').then(mod => {
+      mod.GlobalWorkerOptions.workerSrc = new URL('lib/pdf.worker.min.js', location.href).href;
+      return mod;
+    });
+  }
+  return pdfjsPromise;
+}
+async function pdfToText(file) {
+  const pdfjs = await loadPdfJs();
+  const data = new Uint8Array(await file.arrayBuffer());
+  const doc = await pdfjs.getDocument({ data, isEvalSupported: false, enableXfa: false, disableFontFace: true, useSystemFonts: false }).promise;
+  const lines = [];
+  for (let p = 1; p <= doc.numPages; p++) {
+    const page = await doc.getPage(p);
+    const content = await page.getTextContent();
+    let line = '';
+    for (const it of content.items) {
+      if (typeof it.str !== 'string') continue;
+      line += it.str;
+      if (it.hasEOL) { lines.push(line); line = ''; }
+      else if (it.str && !/\s$/.test(it.str)) line += ' ';
+    }
+    if (line.trim()) lines.push(line);
+    lines.push('');
+  }
+  await doc.destroy();
+  // Zeilen, die mitten im Satz umbrechen, wieder zusammenfügen
+  const out = [];
+  for (const raw of lines) {
+    const l = raw.replace(/\s+/g, ' ').trim();
+    if (!l) { if (out.length && out[out.length - 1] !== '') out.push(''); continue; }
+    const prev = out[out.length - 1];
+    out.push(l);
+  }
+  return out.join('\n').replace(/\n{2,}/g, '\n').trim();
+}
+function pickPdf() {
+  const p = $('#pdfPicker');
+  p.value = '';
+  p.onchange = () => { if (p.files[0]) importPdfIntoRecord(p.files[0]); };
+  p.click();
+}
+async function importPdfIntoRecord(file) {
+  if (route.name !== 'record') return;
+  toast('PDF wird gelesen …', 10000);
+  try {
+    const text = await pdfToText(file);
+    if (!text) { toast('In dieser PDF wurde kein Text gefunden. Eingescannte Seiten (Bilder) können nicht gelesen werden.', 6000); return; }
+    const ta = $('#dictation');
+    ta.value = (ta.value.trim() ? ta.value.trim() + '\n' : '') + text;
+    route.text = ta.value;
+    toast('PDF eingelesen. Bitte Text kurz prüfen und dann auf „Zuordnen“ tippen.', 4000);
+  } catch (e) {
+    toast('PDF konnte nicht gelesen werden: ' + (e && e.message ? e.message : e), 6000);
+  }
 }
 
 /* ---------- Automatische Zuordnung (läuft komplett lokal) ---------- */
@@ -557,30 +751,134 @@ function tokenMatches(tok, name) {
   if (tok === name || tok === name + 's') return true; // auch Genitiv „Max' / Lenas“
   return name.length >= 5 && tok.length >= 5 && lev(tok, name) <= 1;
 }
-function findStudents(sentence, students) {
-  const toks = (norm(sentence).match(/[a-z0-9]+/g) || []);
-  const hits = [];
-  for (const st of students) {
-    const firstParts = norm(st.first).split(/[\s-]+/).filter(Boolean);
-    const lastParts = norm(st.last).split(/[\s-]+/).filter(p => p.length > 2 && !['von', 'van', 'der', 'den', 'de', 'zu'].includes(p));
-    const f = firstParts.length && toks.some(t => tokenMatches(t, firstParts[0]));
-    const l = lastParts.length && lastParts.some(p => toks.some(t => tokenMatches(t, p)));
-    if (f || l) hits.push({ st, score: (f ? 1 : 0) + (l ? 2 : 0) });
+// Text in Wörter mit Position zerlegen (Bindestrich trennt: „Anna-Lena“ = anna + lena)
+function tokenize(text) {
+  const out = [];
+  const re = /[\p{L}\p{M}][\p{L}\p{M}'’]*/gu;
+  let m;
+  while ((m = re.exec(text))) out.push({ text: m[0], start: m.index, end: m.index + m[0].length, n: norm(m[0]).replace(/['’]s?$/, '') });
+  return out;
+}
+const NAME_PARTICLES = ['von', 'van', 'der', 'den', 'de', 'zu', 'vom', 'ten', 'el', 'al'];
+function namePatterns(st) {
+  const f = norm(st.first).split(/[\s-]+/).filter(Boolean);
+  const l = norm(st.last).split(/[\s-]+/).filter(p => p && !NAME_PARTICLES.includes(p));
+  const pats = [];
+  if (f.length && l.length) { pats.push({ seq: [...f, ...l], strength: 4 }); pats.push({ seq: [...l, ...f], strength: 4 }); pats.push({ seq: [f[0], ...l], strength: 4 }); pats.push({ seq: [...l, f[0]], strength: 4 }); }
+  if (f.length > 1) pats.push({ seq: f, strength: 3 });
+  if (l.length) pats.push({ seq: l, strength: 2, single: l.length === 1 });
+  if (f.length) pats.push({ seq: [f[0]], strength: 1, single: true });
+  return pats;
+}
+// Alle Namensnennungen in einem Satz finden
+function findMentions(text, students) {
+  const toks = tokenize(text);
+  const caps = /[A-ZÄÖÜ]/.test(text); // gibt es Großschreibung, müssen Einzelnamen großgeschrieben sein („klein“ ≠ „Klein“)
+  const pats = students.map(st => ({ st, pats: namePatterns(st) }));
+  const mentions = [];
+  let i = 0;
+  while (i < toks.length) {
+    let best = [], bestLen = 0, bestStr = 0;
+    for (const { st, pats: ps } of pats) {
+      for (const p of ps) {
+        const len = p.seq.length;
+        if (i + len > toks.length || len < bestLen) continue;
+        let ok = true;
+        for (let k = 0; k < len && ok; k++) ok = tokenMatches(toks[i + k].n, p.seq[k]);
+        if (!ok) continue;
+        if (p.single && caps && !/^[A-ZÄÖÜ]/.test(toks[i].text)) continue;
+        if (len > bestLen || (len === bestLen && p.strength > bestStr)) { best = [st]; bestLen = len; bestStr = p.strength; }
+        else if (len === bestLen && p.strength === bestStr && !best.includes(st)) best.push(st);
+      }
+    }
+    if (!bestLen) { i++; continue; }
+    const s0 = toks[i].start, e0 = toks[i + bestLen - 1].end;
+    mentions.push({ start: s0, end: e0, text: text.slice(s0, e0), ids: best.map(b => b.id), ambiguous: best.length > 1 });
+    i += bestLen;
   }
-  if (!hits.length) return { ids: [], unclear: false, candidates: [] };
-  // Gleiche Vornamen: wenn ein Treffer auch den Nachnamen hat, nur diesen nehmen
-  const byFirst = {};
-  for (const h of hits) { const k = norm(h.st.first); (byFirst[k] = byFirst[k] || []).push(h); }
-  const ids = [], candidates = [];
-  let unclear = false;
-  for (const k of Object.keys(byFirst)) {
-    const group = byFirst[k];
-    const strong = group.filter(h => h.score >= 2);
-    if (strong.length) strong.forEach(h => ids.push(h.st.id));
-    else if (group.length === 1) ids.push(group[0].st.id);
-    else { unclear = true; group.forEach(h => candidates.push(h.st.id)); }
+  return mentions;
+}
+// Mehrzahl → Einzahl, damit „Max und Lena haben …“ für jede Person „Max hat …“ ergibt
+const PLURAL_VERBS = {
+  haben: 'hat', sind: 'ist', waren: 'war', hatten: 'hatte', wurden: 'wurde', werden: 'wird', müssen: 'muss', mussten: 'musste',
+  sollen: 'soll', sollten: 'sollte', können: 'kann', konnten: 'konnte', wollen: 'will', wollten: 'wollte', dürfen: 'darf', durften: 'durfte',
+  fehlen: 'fehlt', fehlten: 'fehlte', stören: 'stört', störten: 'störte', kamen: 'kam', kommen: 'kommt', bekamen: 'bekam',
+  vergaßen: 'vergaß', vergessen: 'vergisst', brachten: 'brachte', bringen: 'bringt', arbeiteten: 'arbeitete', arbeiten: 'arbeitet',
+  machten: 'machte', machen: 'macht', meldeten: 'meldete', melden: 'meldet', beteiligten: 'beteiligte', zeigten: 'zeigte', zeigen: 'zeigt',
+  gaben: 'gab', geben: 'gibt', erhielten: 'erhielt', erhalten: 'erhält', redeten: 'redete', reden: 'redet', sprachen: 'sprach', spielten: 'spielte',
+  spielen: 'spielt', liefen: 'lief', schrieben: 'schrieb', schreiben: 'schreibt', lasen: 'las', saßen: 'saß', sitzen: 'sitzt', standen: 'stand',
+  gingen: 'ging', nahmen: 'nahm', nehmen: 'nimmt', schwätzten: 'schwätzte', quatschten: 'quatschte', stritten: 'stritt',
+  streiten: 'streitet', halfen: 'half', helfen: 'hilft', lösten: 'löste', präsentierten: 'präsentierte', trugen: 'trug', tragen: 'trägt',
+};
+const PLURAL_POSSESSIVE = { ihre: 'die', ihren: 'den', ihrem: 'dem', ihrer: 'der', ihr: 'das' };
+function singularize(text, name) {
+  let verbDone = false;
+  return text.replace(/[\p{L}]+/gu, (w, off) => {
+    const lw = w.toLowerCase();
+    if (!verbDone && PLURAL_VERBS[lw]) {
+      verbDone = true;
+      const r = PLURAL_VERBS[lw];
+      return w[0] === w[0].toUpperCase() ? r[0].toUpperCase() + r.slice(1) : r;
+    }
+    if (PLURAL_POSSESSIVE[lw] && w === lw) return PLURAL_POSSESSIVE[lw];
+    if (name && (w === 'Sie' && off === 0 || w === 'sie')) return name;
+    return w;
+  });
+}
+function tidy(t) {
+  t = t.replace(/\s+/g, ' ').replace(/^[\s,;:–-]+/, '').replace(/\s+([,.;:!?])/g, '$1').replace(/[,;]\s*$/, '').trim();
+  if (!t) return t;
+  t = t[0].toUpperCase() + t.slice(1);
+  return /[.!?]$/.test(t) ? t : t + '.';
+}
+// Einen Satz in Abschnitte je Person zerlegen
+const CLAUSE_SEP = /(,\s*|;\s*|\s+(?:und|aber|sowie|während|wohingegen|dagegen|jedoch)\s+)/i;
+function analyseSentence(sentence, students) {
+  const mentions = findMentions(sentence, students);
+  if (!mentions.length) return null;
+  // Aufzählungen erkennen: „Max, Lena und Emre“
+  const lists = [];
+  for (const m of mentions) {
+    const last = lists[lists.length - 1];
+    if (last && /^(?:[\s,&]|und\b|sowie\b)*$/i.test(sentence.slice(last.end, m.start))) { last.items.push(m); last.end = m.end; }
+    else lists.push({ start: m.start, end: m.end, items: [m] });
   }
-  return { ids, unclear, candidates };
+  // Teile: Text und Aufzählungen; Text an Satzgrenzen (Komma, „und“, …) auftrennen
+  const parts = [];
+  let pos = 0;
+  const pushText = t => t.split(CLAUSE_SEP).forEach((x, i) => { if (x) parts.push(i % 2 ? { sep: x } : { text: x }); });
+  for (const l of lists) { if (l.start > pos) pushText(sentence.slice(pos, l.start)); parts.push({ list: l }); pos = l.end; }
+  if (pos < sentence.length) pushText(sentence.slice(pos));
+  // Teilsätze bilden, neuer Abschnitt nur, wenn eine weitere Person genannt wird
+  const clauses = [[]];
+  for (const p of parts) { if (p.sep) clauses.push([p]); else clauses[clauses.length - 1].push(p); }
+  const segs = [];
+  for (const c of clauses) {
+    const hasList = c.some(p => p.list);
+    const cur = segs[segs.length - 1];
+    if (hasList && cur && cur.some(p => p.list)) segs.push(c.filter(p => !p.sep));
+    else if (cur) cur.push(...c);
+    else segs.push(c.filter(p => !p.sep));
+  }
+  const pieces = [];
+  segs.forEach((seg, si) => {
+    const isLast = si === segs.length - 1;
+    seg.filter(p => p.list).map(p => p.list).forEach((L, li) => {
+      const plural = L.items.length > 1;
+      for (const m of L.items) {
+        let t = seg.map(p => p.sep || p.text || (p.list === L ? m.text : sentence.slice(p.list.start, p.list.end))).join('');
+        if (plural) t = singularize(t);
+        t = tidy(t);
+        const targets = m.ambiguous ? [{ sid: '', candidates: m.ids }] : [{ sid: m.ids[0] }];
+        for (const tg of targets) {
+          const prev = tg.sid && pieces.find(x => x.sid === tg.sid);
+          if (prev) { if (!prev.text.includes(t)) prev.text += ' ' + t; prev.last = prev.last || isLast; prev.subject = prev.subject || li === 0; continue; }
+          pieces.push({ sid: tg.sid, candidates: tg.candidates || [], text: t, spoken: m.text, plural, last: isLast, subject: li === 0 });
+        }
+      }
+    });
+  });
+  return pieces;
 }
 const MONTHS = ['januar', 'februar', 'maerz', 'april', 'mai', 'juni', 'juli', 'august', 'september', 'oktober', 'november', 'dezember'];
 const WEEKDAYS = ['sonntag', 'montag', 'dienstag', 'mittwoch', 'donnerstag', 'freitag', 'samstag'];
@@ -611,16 +909,21 @@ function findDate(sentence, baseISO) {
   return null;
 }
 function classify(text) {
-  const n = norm(text);
+  const clean = t => ' ' + norm(t).replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+  const n = clean(text);
   const cats = state.settings.categories;
-  let best = null, bestScore = 0;
+  let best = null, bestLen = 0, bestCount = 0;
   for (const c of cats) {
-    let score = 0;
-    for (const k of c.keywords) { const kn = norm(k).trim(); if (kn && n.includes(kn)) score++; }
-    if (score > bestScore) { best = c; bestScore = score; }
+    let len = 0, count = 0;
+    for (const k of c.keywords) {
+      const kn = clean(k).trim();
+      if (kn && n.includes(' ' + kn)) { count++; len = Math.max(len, kn.length); }
+    }
+    // Das genaueste (längste) Stichwort entscheidet, bei Gleichstand die Anzahl der Treffer
+    if (len > bestLen || (len === bestLen && count > bestCount)) { best = c; bestLen = len; bestCount = count; }
   }
   const fallback = cats.find(c => norm(c.name) === 'sonstiges') || cats[cats.length - 1];
-  return (best || fallback).name;
+  return (bestLen ? best : fallback).name;
 }
 // Satzende erkennen, aber nicht bei Datumsangaben („3. Dezember“, „3.12.“) oder Abkürzungen („z. B.“)
 const ABBR = ['z', 'b', 'bzw', 'ca', 'usw', 'evtl', 'ggf', 'u', 'a', 'd', 'h', 'hr', 'fr', 'nr', 'std', 'min', 'vgl', 'inkl'];
@@ -657,33 +960,49 @@ function splitMeasure(text) {
 }
 function analyse(text, classId, baseISO) {
   const students = state.classes[classId].students;
-  const sentences = text.split(/\n+/).flatMap(splitSentences);
-  const segs = [];
-  let prev = null, curDate = baseISO;
-  for (const s of sentences) {
-    const found = findStudents(s, students);
-    const d = findDate(s, baseISO);
-    if (d) curDate = d;
-    else if (found.ids.length || found.unclear) curDate = baseISO; // neue Person ohne Datum: Standarddatum
-    let key;
-    if (found.ids.length || found.unclear) key = { ids: found.ids, unclear: found.unclear, candidates: found.candidates };
-    else if (prev) key = prev; // Satz ohne Namen gehört zum vorherigen Schüler („Er hat außerdem …“)
-    else key = { ids: [], unclear: true, candidates: [] };
-    const sig = JSON.stringify([key.ids.slice().sort(), key.unclear, curDate]);
-    const last = segs[segs.length - 1];
-    if (last && last.sig === sig) last.text += ' ' + s;
-    else segs.push({ sig, key, date: curDate, text: s });
-    prev = key;
+  // Zeilen zusammenfügen, die mitten im Satz umbrechen (z. B. aus PDFs), außer die neue Zeile beginnt mit einem Namen
+  const lines = [];
+  for (const raw of text.split(/\n+/)) {
+    const l = raw.trim();
+    if (!l) continue;
+    const prev = lines[lines.length - 1];
+    const startsWithName = findMentions(l, students).some(m => m.start <= (l.match(/^(?:\S+\s+){0,2}/) || [''])[0].length);
+    if (prev && !/[.!?:;]$/.test(prev) && !startsWithName) lines[lines.length - 1] = prev + ' ' + l;
+    else lines.push(l);
   }
+  const sentences = lines.flatMap(splitSentences);
   const drafts = [];
-  for (const seg of segs) {
-    const { text: descText, measure } = splitMeasure(seg.text);
-    const category = classify(descText);
-    if (seg.key.unclear || !seg.key.ids.length) {
-      drafts.push({ id: uid(), studentId: '', candidates: seg.key.candidates, date: seg.date, category, text: descText, measure, unclear: true });
-      // sicher erkannte zusätzlich zuordnen
+  let open = []; // Personen, auf die sich ein folgender Satz ohne Namen bezieht („Er/Sie hat außerdem …“)
+  const newDraft = (sid, candidates, date, t) => { const d = { id: uid(), studentId: sid, candidates: candidates || [], date, text: t, unclear: !sid }; drafts.push(d); return d; };
+  for (const s of sentences) {
+    const d = findDate(s, baseISO);
+    const pieces = analyseSentence(s, students);
+    if (pieces) {
+      const date = d || baseISO;
+      const next = [];
+      for (const p of pieces) {
+        const o = p.sid ? open.find(x => x.draft.studentId === p.sid && x.draft.date === date) : null;
+        const draft = o ? (o.draft.text += ' ' + p.text, o.draft) : newDraft(p.sid, p.candidates, date, p.text);
+        if (p.last && p.subject) next.push({ draft, plural: p.plural, spoken: p.spoken });
+      }
+      open = next;
+    } else if (open.length) {
+      for (const o of open) {
+        const t = tidy(o.plural ? singularize(s, o.spoken) : s);
+        if (d && d !== o.draft.date) { o.draft = newDraft(o.draft.studentId, o.draft.candidates, d, t); }
+        else o.draft.text += ' ' + t;
+      }
+    } else if (d && !drafts.length) {
+      baseISO = d; // Datum in der Überschrift (z. B. eines PDF-Protokolls) gilt für das ganze Dokument
+    } else {
+      open = [{ draft: newDraft('', [], d || baseISO, s), plural: false }];
     }
-    for (const sid of seg.key.ids) drafts.push({ id: uid(), studentId: sid, date: seg.date, category, text: descText, measure });
+  }
+  for (const dr of drafts) {
+    const { text: descText, measure } = splitMeasure(dr.text);
+    dr.text = descText;
+    dr.measure = measure;
+    dr.category = classify(descText);
   }
   return drafts;
 }
@@ -783,7 +1102,7 @@ function viewReview() {
   const id = route.classId;
   const cls = state.classes[id];
   const drafts = route.drafts;
-  $('#title').textContent = `Klasse ${id}: prüfen`;
+  $('#title').textContent = `${groupLabel(id)}: prüfen`;
   const unclear = drafts.filter(d => !d.studentId).length;
   $('#view').innerHTML = `
     <div class="hint">Bitte kurz prüfen: Schüler/in, Datum, Kategorie und Text. Gelb markierte Einträge konnten nicht sicher zugeordnet werden.</div>
@@ -819,7 +1138,7 @@ function viewReview() {
 function viewStudents() {
   const id = route.classId;
   const cls = state.classes[id];
-  $('#title').textContent = `Klasse ${id}: Schüler/innen`;
+  $('#title').textContent = `${groupLabel(id)}: Schüler/innen`;
   const count = sid => state.entries.filter(e => e.studentId === sid).length;
   $('#view').innerHTML = `
     <div class="row">
@@ -859,7 +1178,7 @@ function viewStudent() {
   const mine = state.entries.filter(e => e.studentId === st.id).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
   $('#view').innerHTML = `
     <div class="row">
-      <span class="muted">Klasse ${esc(route.classId)} · ${mine.length} Einträge</span>
+      <span class="muted">${esc(groupLabel(route.classId))} · ${mine.length} Einträge</span>
       <span class="spacer"></span>
       <button class="btn secondary" id="new">Eintrag hinzufügen</button>
       <button class="btn" id="pdf">📄 PDF erstellen</button>
@@ -869,7 +1188,7 @@ function viewStudent() {
     <h2>Person verwalten</h2>
     <div class="row">
       <button class="btn secondary small" id="rename">Namen ändern</button>
-      <button class="btn danger small" id="remove">Person und alle Einträge löschen</button>
+      <button class="btn danger small" id="remove">${isCourse(route.classId) ? 'Aus diesem Kurs entfernen' : 'Person und alle Einträge löschen'}</button>
     </div>`;
   // Änderungen wirken direkt auf state.entries
   bindEntryCards($('#entries'), state.entries, rerender => { save(); if (rerender) viewStudent(); }, { confirmDelete: true, rerenderOnDate: true });
@@ -890,9 +1209,17 @@ function viewStudent() {
     });
   };
   $('#remove').onclick = async () => {
-    if (!(await confirmBox(`${fullName(st)} und alle ${mine.length} Einträge endgültig löschen?`, 'Endgültig löschen', true))) return;
-    cls.students = cls.students.filter(s => s.id !== st.id);
-    state.entries = state.entries.filter(e => e.studentId !== st.id);
+    const elsewhere = Object.keys(state.classes).filter(k => k !== route.classId && state.classes[k].students.some(s => s.id === st.id));
+    if (elsewhere.length) {
+      const here = state.entries.filter(e => e.studentId === st.id && e.classId === route.classId).length;
+      if (!(await confirmBox(`${fullName(st)} aus ${groupLabel(route.classId)} entfernen? ${here} Einträge aus dieser Gruppe werden gelöscht, die übrigen bleiben (${elsewhere.map(groupLabel).join(', ')}).`, 'Entfernen', true))) return;
+      cls.students = cls.students.filter(s => s.id !== st.id);
+      state.entries = state.entries.filter(e => !(e.studentId === st.id && e.classId === route.classId));
+    } else {
+      if (!(await confirmBox(`${fullName(st)} und alle ${mine.length} Einträge endgültig löschen?`, 'Endgültig löschen', true))) return;
+      cls.students = cls.students.filter(s => s.id !== st.id);
+      state.entries = state.entries.filter(e => e.studentId !== st.id);
+    }
     save(); back();
   };
 }
@@ -908,7 +1235,8 @@ function buildPdf(classId, st) {
   doc.setFont('helvetica', 'normal'); doc.setFontSize(12); doc.setTextColor(0);
   doc.text(`${st.first} ${st.last}`.trim(), L, 28);
   doc.setFontSize(9); doc.setTextColor(90);
-  const info = [`Klasse ${classId}`, `Schuljahr ${schoolYear()}`, state.settings.teacher, state.settings.school].filter(Boolean).join(' · ');
+  const home = homeGroupOf(st.id, classId);
+  const info = [groupLabel(home), `Schuljahr ${schoolYear()}`, state.settings.teacher, state.settings.school].filter(Boolean).join(' · ');
   doc.text(info, W - R, 28, { align: 'right' });
   const line = { lineColor: [0, 0, 0], lineWidth: 0.2 };
   doc.autoTable({
@@ -936,7 +1264,7 @@ async function exportPdf(classId, st) {
   try {
     const doc = buildPdf(classId, st);
     blob = doc.output('blob');
-    name = `Doku_${safeFile(st.last)}_${safeFile(st.first)}_${classId}_${todayISO()}.pdf`;
+    name = `Doku_${safeFile(st.last)}_${safeFile(st.first)}_${safeFile(groupName(homeGroupOf(st.id, classId)))}_${todayISO()}.pdf`;
   } catch (e) { toast('PDF konnte nicht erstellt werden: ' + e.message); return; }
   const file = new File([blob], name, { type: 'application/pdf' });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -1070,4 +1398,4 @@ async function start() {
 start();
 
 // Für Tests
-window.__doku = { xlsxToRows, analyse, parseCsv, rowsToStudents, findDate, classify, getState: () => state, buildPdf };
+window.__doku = { pdfToText, xlsxToRows, analyse, parseCsv, rowsToStudents, findDate, classify, getState: () => state, buildPdf };
