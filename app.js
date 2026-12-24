@@ -285,6 +285,7 @@ function classMenu(id) {
       <div class="list-item click" data-a="record">🎤 Dokumentation aufnehmen</div>
       <div class="list-item click" data-a="pdf">📑 PDF-Dokument einlesen und zuordnen</div>
       <div class="list-item click" data-a="students">👥 Schüler/innen und Einträge</div>
+      <div class="list-item click" data-a="print">🖨 Schülerliste drucken</div>
       <div class="list-item click" data-a="import">📄 Namen aus CSV- oder Excel-Datei importieren</div>
       ${course ? `<div class="list-item click" data-a="fromClass">➕ Schüler/innen aus einer Klasse übernehmen</div>
       <div class="list-item click" data-a="rename">✏️ Kurs umbenennen</div>
@@ -295,6 +296,7 @@ function classMenu(id) {
     on('record', () => { closeModal(); openClass(id); });
     on('pdf', () => { closeModal(); go({ name: 'record', classId: id, text: '' }); pickPdf(); });
     on('students', () => { closeModal(); go({ name: 'students', classId: id }); });
+    on('print', () => printListDialog(id));
     on('import', () => { closeModal(); pickCsv(id); });
     on('fromClass', () => { closeModal(); addFromClassDialog(id); });
     on('rename', () => { closeModal(); courseDialog(id); });
@@ -1144,6 +1146,7 @@ function viewStudents() {
     <div class="row">
       <button class="btn" id="rec">🎤 Aufnehmen</button>
       <span class="spacer"></span>
+      <button class="btn secondary" id="print">🖨 Liste drucken</button>
       <button class="btn secondary" id="imp">CSV/Excel importieren</button>
       <button class="btn secondary" id="add">Person hinzufügen</button>
     </div>
@@ -1152,6 +1155,7 @@ function viewStudents() {
       <span style="flex:1">${esc(sortName(s))}</span><span class="badge">${count(s.id)}</span><span class="muted">›</span></div>`).join('') ||
       '<div class="list-item muted">Noch keine Namen. CSV- oder Excel-Datei importieren oder Person hinzufügen.</div>'}</div>`;
   $('#rec').onclick = () => openClass(id);
+  $('#print').onclick = () => printListDialog(id);
   $('#imp').onclick = () => pickCsv(id);
   $('#add').onclick = () => {
     modal(`<h3>Person hinzufügen</h3>
@@ -1230,9 +1234,9 @@ function buildPdf(classId, st) {
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const entries = state.entries.filter(e => e.studentId === st.id).sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
-  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+  const W = doc.internal.pageSize.getWidth();
   const L = 25, R = 25;
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(12); doc.setTextColor(0);
+  doc.setFont('DokuSans', 'normal'); doc.setFontSize(12); doc.setTextColor(0);
   doc.text(`${st.first} ${st.last}`.trim(), L, 28);
   doc.setFontSize(9); doc.setTextColor(90);
   const home = homeGroupOf(st.id, classId);
@@ -1244,11 +1248,16 @@ function buildPdf(classId, st) {
     head: [['Datum', 'Vorfall / Beschreibung', 'Kategorie', 'Maßnahme']],
     body: entries.length ? entries.map(e => [fmtDate(e.date), e.text, e.category, e.measure || '']) : [['', '', '', ''], ['', '', '', '']],
     theme: 'plain',
-    styles: { font: 'helvetica', fontSize: 10, textColor: 0, cellPadding: { top: 1.4, bottom: 1.4, left: 1.8, right: 1.8 }, valign: 'top', minCellHeight: 6, ...line },
+    styles: { font: 'DokuSans', fontSize: 10, textColor: 0, cellPadding: { top: 1.4, bottom: 1.4, left: 1.8, right: 1.8 }, valign: 'top', minCellHeight: 6, ...line },
     headStyles: { fontStyle: 'normal', fontSize: 11, fillColor: false, textColor: 0, ...line },
     columnStyles: { 0: { cellWidth: 23 }, 1: { cellWidth: 59 }, 2: { cellWidth: 39 }, 3: { cellWidth: 39 } },
     margin: { left: L, right: R, top: 20, bottom: 18 },
   });
+  pdfFooter(doc, L, R);
+  return doc;
+}
+function pdfFooter(doc, L, R) {
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
   const pages = doc.internal.getNumberOfPages();
   for (let i = 1; i <= pages; i++) {
     doc.setPage(i);
@@ -1256,7 +1265,6 @@ function buildPdf(classId, st) {
     doc.text(`Vertraulich · erstellt am ${fmtDate(todayISO())}`, L, H - 10);
     if (pages > 1) doc.text(`Seite ${i} von ${pages}`, W - R, H - 10, { align: 'right' });
   }
-  return doc;
 }
 function safeFile(s) { return s.replace(/[^\p{L}\p{N}_-]+/gu, '_'); }
 async function exportPdf(classId, st) {
@@ -1266,6 +1274,10 @@ async function exportPdf(classId, st) {
     blob = doc.output('blob');
     name = `Doku_${safeFile(st.last)}_${safeFile(st.first)}_${safeFile(groupName(homeGroupOf(st.id, classId)))}_${todayISO()}.pdf`;
   } catch (e) { toast('PDF konnte nicht erstellt werden: ' + e.message); return; }
+  await sharePdf(blob, name);
+}
+// Teilen-Menü des iPads (enthält „Drucken“), sonst Download
+async function sharePdf(blob, name) {
   const file = new File([blob], name, { type: 'application/pdf' });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try { await navigator.share({ files: [file], title: name }); return; }
@@ -1276,6 +1288,101 @@ async function exportPdf(classId, st) {
   a.href = url; a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+/* ---------- Schülerlisten drucken ---------- */
+const LIST_SORTS = {
+  count: { label: 'Nach Anzahl der Eintragungen', hint: 'Meiste Eintragungen zuerst, mit Aufteilung auf die Kategorien', title: 'sortiert nach Eintragungen', file: 'Eintragungen' },
+  category: { label: 'Nach Kategorien', hint: 'Je Kategorie eine Tabelle mit den betroffenen Schüler/innen', title: 'sortiert nach Kategorien', file: 'Kategorien' },
+  name: { label: 'Alphabetisch', hint: 'Nach Nachname, mit Anzahl der Eintragungen', title: 'alphabetisch', file: 'alphabetisch' },
+};
+function printListDialog(classId) {
+  if (!state.classes[classId].students.length) { closeModal(); toast('In dieser Gruppe sind noch keine Namen.'); return; }
+  modal(`<h3>Schülerliste drucken: ${esc(groupLabel(classId))}</h3>
+    <div class="list">${Object.entries(LIST_SORTS).map(([k, o]) => `<div class="list-item click" data-sort="${k}">
+      <span style="flex:1">${esc(o.label)}<br><span class="muted">${esc(o.hint)}</span></span><span class="muted">›</span></div>`).join('')}</div>
+    <p class="muted">Es öffnet sich das Teilen-Menü. Dort „Drucken“ wählen.</p>
+    <div class="row"><span class="spacer"></span><button class="btn secondary" data-a="x">Abbrechen</button></div>`, box => {
+    box.querySelector('[data-a=x]').onclick = closeModal;
+    box.querySelectorAll('[data-sort]').forEach(el => el.onclick = () => { closeModal(); exportList(classId, el.dataset.sort); });
+  });
+}
+// Je Person: Anzahl, letztes Datum und Einträge je Kategorie (Reihenfolge der Kategorien wie in den Einstellungen)
+function listStats(classId) {
+  const people = state.classes[classId].students.map(st => ({ st, entries: state.entries.filter(e => e.studentId === st.id) }));
+  const used = new Set(people.flatMap(p => p.entries.map(e => e.category)));
+  const known = state.settings.categories.map(c => c.name).filter(n => used.has(n));
+  const categories = [...known, ...[...used].filter(n => !known.includes(n)).sort((a, b) => a.localeCompare(b, 'de'))];
+  for (const p of people) {
+    p.count = p.entries.length;
+    p.last = p.entries.reduce((m, e) => (e.date > m ? e.date : m), '');
+    p.byCat = categories.map(name => ({ name, dates: p.entries.filter(e => e.category === name).map(e => e.date).sort() })).filter(c => c.dates.length);
+  }
+  return { people, categories };
+}
+function buildListPdf(classId, sort) {
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+  const L = 20, R = 20;
+  const byName = (a, b) => sortName(a.st).localeCompare(sortName(b.st), 'de');
+  const { people, categories } = listStats(classId);
+  people.sort(byName);
+  doc.setFont('DokuSans', 'normal'); doc.setFontSize(14); doc.setTextColor(0);
+  doc.text(`Schülerliste ${groupLabel(classId)}`, L, 22);
+  doc.setFontSize(9); doc.setTextColor(90);
+  doc.text([LIST_SORTS[sort].title, `Schuljahr ${schoolYear()}`, state.settings.teacher, state.settings.school].filter(Boolean).join(' · '), L, 28);
+  const line = { lineColor: [0, 0, 0], lineWidth: 0.2 };
+  const table = {
+    theme: 'plain',
+    rowPageBreak: 'avoid',
+    styles: { font: 'DokuSans', fontSize: 10, textColor: 0, cellPadding: { top: 1.4, bottom: 1.4, left: 1.8, right: 1.8 }, valign: 'top', ...line },
+    headStyles: { fontStyle: 'bold', fillColor: [235, 235, 235], textColor: 0, ...line },
+    margin: { left: L, right: R, top: 20, bottom: 18 },
+  };
+  if (sort !== 'category') {
+    if (sort === 'count') people.sort((a, b) => b.count - a.count || byName(a, b));
+    doc.autoTable({
+      ...table, startY: 33,
+      head: [['Nr.', 'Name', 'Eintragungen', 'Kategorien', 'Zuletzt']],
+      body: people.map((p, i) => [i + 1, sortName(p.st), p.count, p.byCat.map(c => `${c.name}: ${c.dates.length}`).join('\n'), p.last ? fmtDate(p.last) : '']),
+      columnStyles: { 0: { cellWidth: 11, halign: 'right' }, 1: { cellWidth: 52 }, 2: { cellWidth: 26, halign: 'center' }, 3: { cellWidth: 58 }, 4: { cellWidth: 23 } },
+    });
+  } else {
+    let y = 36;
+    const heading = text => {
+      if (y > H - 45) { doc.addPage(); y = 24; } // Überschrift nicht allein am Seitenende
+      doc.setFont('DokuSans', 'bold'); doc.setFontSize(11); doc.setTextColor(0);
+      doc.text(text, L, y);
+      doc.setFont('DokuSans', 'normal');
+    };
+    for (const name of categories) {
+      const rows = people.map(p => ({ p, c: p.byCat.find(c => c.name === name) })).filter(r => r.c)
+        .sort((a, b) => b.c.dates.length - a.c.dates.length || byName(a.p, b.p));
+      const total = rows.reduce((n, r) => n + r.c.dates.length, 0);
+      heading(`${name} (${total} ${total === 1 ? 'Eintragung' : 'Eintragungen'})`);
+      doc.autoTable({
+        ...table, startY: y + 2.5,
+        head: [['Name', 'Anzahl', 'Datum']],
+        body: rows.map(r => [sortName(r.p.st), r.c.dates.length, r.c.dates.map(fmtDate).join(', ')]),
+        columnStyles: { 0: { cellWidth: 60 }, 1: { cellWidth: 20, halign: 'center' }, 2: { cellWidth: 90 } },
+      });
+      y = doc.lastAutoTable.finalY + 11;
+    }
+    const none = people.filter(p => !p.count);
+    if (none.length) {
+      heading(`Ohne Eintragungen (${none.length})`);
+      doc.autoTable({ ...table, startY: y + 2.5, body: none.map(p => [sortName(p.st)]) });
+    }
+  }
+  pdfFooter(doc, L, R);
+  return doc;
+}
+async function exportList(classId, sort) {
+  let blob;
+  try { blob = buildListPdf(classId, sort).output('blob'); }
+  catch (e) { toast('Liste konnte nicht erstellt werden: ' + e.message); return; }
+  await sharePdf(blob, `Liste_${safeFile(groupName(classId))}_${LIST_SORTS[sort].file}_${todayISO()}.pdf`);
 }
 
 /* ---------- Einstellungen ---------- */
